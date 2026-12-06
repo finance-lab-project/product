@@ -13,7 +13,9 @@ export BUDGET_OWNER_A_PASSWORD="$(openssl rand -hex 16)"
 export BUDGET_OWNER_B_PASSWORD="$(openssl rand -hex 16)"
 export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
 (cd build && shasum -a 256 -c SHA256SUMS)
-java --enable-native-access=ALL-UNNAMED -jar build/finance-lab.jar --spring.profiles.active=demo --server.address=127.0.0.1 > "$work/spring.log" 2>&1 &
+java --enable-native-access=ALL-UNNAMED -jar build/finance-lab.jar --spring.profiles.active=demo --server.address=127.0.0.1 \
+    "--spring.sql.init.data-locations=classpath:sql/demo/fixture.sql,classpath:sql/init/data.sql,file:${PWD}/tests/march-groceries.sql" \
+    > "$work/spring.log" 2>&1 &
 pid=$!
 for attempt in {1..90}; do
     kill -0 "$pid" || { tail -40 "$work/spring.log" >&2; exit 1; }

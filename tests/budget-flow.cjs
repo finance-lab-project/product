@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
+const {join} = require('node:path');
 const {chromium} = require('playwright-core');
 
-test('a saved Budget edit survives a reload and stays scoped to its owner', async t => {
+test('the packaged Budget preserves income edits and separates missing from zero category carryover', async t => {
     const browser = await chromium.launch({executablePath: process.env.CHROME_BIN});
     t.after(() => browser.close());
     const route = '/budget-app/index.html?month=2027-03&lang=en';
@@ -21,8 +22,34 @@ test('a saved Budget edit survives a reload and stays scoped to its owner', asyn
         await output.waitFor();
         assert.equal(await output.innerText(), new Intl.NumberFormat(language, {style:'currency', currency:'RUB'}).format(amount));
     }
+    async function assertGroceries(page, owner, language) {
+        const card = page.getByRole('region', {name: 'Groceries', exact: true});
+        await card.waitFor();
+        const labels = language === 'ru'
+            ? ['План', 'Потрачено', 'Остаток за месяц', 'Входящий остаток', 'Доступно с учётом переноса']
+            : ['Planned', 'Spent', 'Monthly remainder', 'Incoming carryover', 'Available including carryover'];
+        assert.deepEqual(await card.locator('dt').allTextContents(), labels);
+        const unknown = language === 'ru' ? 'Неизвестно' : 'Unknown';
+        const money = new Intl.NumberFormat(language, {style: 'currency', currency: 'RUB'});
+        const amounts = [18000, 16500, 1500, owner === 'owner-a' ? null : 0, owner === 'owner-a' ? null : 1500];
+        assert.deepEqual(await card.locator('dd').allTextContents(),
+            amounts.map(amount => amount === null ? unknown : money.format(amount)));
+        const explanation = language === 'ru'
+            ? 'Входящий остаток неизвестен, поэтому доступную сумму рассчитать нельзя.'
+            : 'The incoming balance is unknown, so availability cannot be calculated.';
+        assert.equal(await card.getByText(explanation, {exact: true}).count(), owner === 'owner-a' ? 1 : 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        if (process.env.BUDGET_EVIDENCE_DIR) {
+            await card.screenshot({path: join(process.env.BUDGET_EVIDENCE_DIR, owner + '-' + language + '.png')});
+        }
+    }
     const first = await signIn('owner-a', process.env.BUDGET_OWNER_A_PASSWORD);
+    await first.setViewportSize({width: 1440, height: 900});
     await assertIncome(first, 50000);
+    await assertGroceries(first, 'owner-a', 'en');
+    await first.getByRole('button', {name: /Русский/}).click();
+    await assertGroceries(first, 'owner-a', 'ru');
+    await first.getByRole('button', {name: /English/}).click();
     await first.getByRole('button', {name: 'Edit month'}).click();
     await first.locator('#income').waitFor();
     assert.equal(await first.locator('html').getAttribute('lang'), 'en');
@@ -36,9 +63,11 @@ test('a saved Budget edit survives a reload and stays scoped to its owner', asyn
     const other = await signIn('owner-b', process.env.BUDGET_OWNER_B_PASSWORD);
     await assertIncome(other, 50000);
     await other.setViewportSize({width: 390, height: 844});
-    await other.getByRole('button', {name: 'Русский'}).click();
+    await assertGroceries(other, 'owner-b', 'en');
+    await other.getByRole('button', {name: /Русский/}).click();
     await other.getByRole('heading', {name: 'Фактический доход'}).waitFor();
     await assertIncome(other, 50000, 'ru');
+    await assertGroceries(other, 'owner-b', 'ru');
     await other.reload();
     await other.getByRole('button', {name: 'Редактировать месяц'}).click();
     await other.locator('#income').waitFor();
