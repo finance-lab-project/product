@@ -11,6 +11,7 @@ import sys
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 REPO = "finance-lab-project/product"
 ATTESTOR = "finance-lab-product-evidence[bot]"
@@ -32,6 +33,11 @@ def fresh(row):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+def require_release_window(now=None):
+    local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Europe/Moscow"))
+    require(local.weekday() == 5 and local.hour >= 3, "Outside the Saturday Moscow release window")
+
 
 def evidence(sha, stamp, phase):
     pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/commits/{sha}/statuses?per_page=100"))
@@ -120,6 +126,7 @@ def verify_live(tag):
 
 
 def publish(sha, tag, run, aid, digest, stamp):
+    require_release_window()
     existing = [r for page in json.loads(gh("api","--paginate","--slurp",f"repos/{REPO}/releases?per_page=100"))
                 for r in page if r["tag_name"] == tag]
     require(len(existing) <= 1 and tag_target(tag) in (None, sha), "Existing release tag differs")
@@ -166,6 +173,7 @@ def publish(sha, tag, run, aid, digest, stamp):
         verify_live(tag)
         evidence(sha,stamp,"publish")
         require(tag_target(tag) in (None,sha), "Tag moved before publication")
+        require_release_window()
         gh("release","edit",tag,"--repo",REPO,"--draft=false","--target",sha)
         require(tag_target(tag) == sha, "Published tag differs")
 
@@ -183,6 +191,7 @@ def main():
     evidence(sha,stamp,phase)
     if phase == "authorize":
         require(tag_target(tag) in (None, sha), "Existing product tag points elsewhere")
+        require_release_window()
         api("statuses/"+sha,"-f","state=success","-f","context="+CONTEXT+"deploy","-f","description="+stamp)
     else:
         publish(sha,tag,run,aid,digest,stamp)

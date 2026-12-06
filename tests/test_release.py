@@ -37,6 +37,25 @@ class ReleaseEvidenceTests(unittest.TestCase):
             self.check()
 
 
+class CalendarTests(unittest.TestCase):
+    def test_only_saturday_from_three_am_moscow_to_midnight(self):
+        opening = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
+        for seconds, allowed in [(-5 * 86400, False), (-86400, False), (-1, False),
+                                 (0, True), (21 * 3600 - 1, True), (21 * 3600, False)]:
+            with self.subTest(seconds=seconds):
+                if allowed:
+                    release.require_release_window(opening + timedelta(seconds=seconds))
+                else:
+                    with self.assertRaisesRegex(ValueError, "Saturday"):
+                        release.require_release_window(opening + timedelta(seconds=seconds))
+
+    def test_closed_window_does_not_start_a_draft(self):
+        with patch.object(release, "require_release_window", side_effect=ValueError("closed")), \
+             patch.object(release, "gh") as gh, self.assertRaisesRegex(ValueError, "closed"):
+            release.publish("a" * 40, "v0.6.0", "15", "39", "c" * 64, "stamp")
+        gh.assert_not_called()
+
+
 class LiveStatusTests(unittest.TestCase):
     def test_publication_requires_the_current_live_version(self):
         def page(tag, when):
@@ -70,7 +89,8 @@ class PublicationTests(unittest.TestCase):
             zipped.writestr("SHA256SUMS", digest+"  finance-lab.jar\n")
             zipped.writestr("components.txt","synthetic revisions\n")
 
-        for healthy in (True, False):
+        for scenario in ("healthy", "unhealthy", "rollover"):
+            healthy = scenario != "unhealthy"
             candidate = {"id":17,"draft":True,"tag_name":tag,"target_commitish":sha,"assets":[],"prerelease":False}
             events = []
             def gh(*args):
@@ -96,12 +116,19 @@ class PublicationTests(unittest.TestCase):
             def api(path):
                 self.assertEqual(path,"releases/17")
                 return candidate
-            with self.subTest(healthy=healthy), patch.object(release, "gh", side_effect=gh), \
+            gates = [None, ValueError("Saturday window closed") if scenario == "rollover" else None]
+            with self.subTest(scenario=scenario), patch.object(release, "require_release_window", side_effect=gates), \
+                 patch.object(release, "gh", side_effect=gh), \
                  patch.object(release, "api", side_effect=api), patch.object(release.subprocess,"run",side_effect=download), \
                  patch.object(release,"tag_target",side_effect=lambda v:None if candidate["draft"] else sha), \
                  patch.object(release,"evidence",side_effect=lambda *args:events.append("attestations")), \
                  patch.object(release,"verify_live",side_effect=live):
-                if healthy:
+                if scenario == "rollover":
+                    with self.assertRaisesRegex(ValueError, "Saturday window closed"):
+                        release.publish(sha,tag,"15","39",digest,"stamp")
+                    self.assertTrue(candidate["draft"])
+                    self.assertNotIn("edit", events)
+                elif healthy:
                     release.publish(sha,tag,"15","39",digest,"stamp")
                     self.assertEqual(events,["create","upload","live","attestations","edit"])
                 else:
