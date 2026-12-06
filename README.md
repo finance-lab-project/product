@@ -15,4 +15,8 @@ Use JDK 25, Maven 3.9+, Node 24 and npm. Run `scripts/build` followed by `script
 
 The [product integration workflow](.github/workflows/product.yml) runs the same packaged JAR in Chromium, checks the edit after a page reload and checks isolation with a second owner. It retains the JAR, its SHA-256 checksum and the component revisions. To repeat the browser check locally, set `CHROME_BIN` to your Chromium executable and run `scripts/verify-budget`.
 
+## Product releases
+
+The [product release workflow](.github/workflows/release.yml) authorizes deployment after the private recovery service attests a fresh backup and independent restore for the tested root commit and artifact. Once the pilot confirms the JAR and its live checks, the workflow verifies the public status page and publishes the JAR, its SHA-256 and the four component revisions here.
+
 The [v0.5.0 release and checksum](https://github.com/finance-lab-project/backend/releases/tag/v0.5.0) belong to backend. Production backup, independent restore and deployment receipts live in private release operations.
