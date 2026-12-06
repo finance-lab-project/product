@@ -25,9 +25,23 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: scripts/build
-      - run: scripts/verify-budget
+      - name: Verify the packaged income and category views
+        env:
+          BUDGET_EVIDENCE_DIR: ${{ runner.temp }}/budget-screens
+        run: |
+          mkdir -p "$BUDGET_EVIDENCE_DIR"
+          scripts/verify-budget
       - name: Record the tested component revisions
-        run: git submodule status --recursive > build/components.txt
+        run: |
+          git submodule foreach --quiet 'test "$(git rev-parse HEAD)" = "$sha1"'
+          git submodule status --recursive > build/components.txt
+      - name: Preserve synthetic category screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: budget-category-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/budget-screens/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Preserve the tested application
         uses: actions/upload-artifact@v4
         with:
