@@ -23,7 +23,9 @@ test('a saved Budget edit survives a reload and stays scoped to its owner', asyn
     }
     const first = await signIn('owner-a', process.env.BUDGET_OWNER_A_PASSWORD);
     await assertIncome(first, 50000);
-    await first.getByRole('link', {name: 'Edit month'}).click();
+    await first.getByRole('button', {name: 'Edit month'}).click();
+    await first.locator('#income').waitFor();
+    assert.equal(await first.locator('html').getAttribute('lang'), 'en');
     await first.locator('#income').fill('50123');
     await first.locator('button[form="month-form"]').click();
     await first.locator('#save-success').waitFor();
