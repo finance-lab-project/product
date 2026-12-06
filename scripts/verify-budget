@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+pid=''
+cleanup() {
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+export BUDGET_DB="$work/demo.sqlite"
+export BUDGET_OWNER_A_PASSWORD="$(openssl rand -hex 16)"
+export BUDGET_OWNER_B_PASSWORD="$(openssl rand -hex 16)"
+export CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome)}"
+(cd build && shasum -a 256 -c SHA256SUMS)
+java --enable-native-access=ALL-UNNAMED -jar build/finance-lab.jar --spring.profiles.active=demo --server.address=127.0.0.1 > "$work/spring.log" 2>&1 &
+pid=$!
+for attempt in {1..90}; do
+    kill -0 "$pid" || { tail -40 "$work/spring.log" >&2; exit 1; }
+    if curl -fsS http://127.0.0.1:8080/login -o /dev/null 2>/dev/null; then break; fi
+    sleep 1
+done
+curl -fsS http://127.0.0.1:8080/login -o /dev/null
+npm install --prefix "$work/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
+NODE_PATH="$work/browser/node_modules" node --test tests/budget-flow.cjs
+(cd build && shasum -a 256 -c SHA256SUMS)

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+state=$(mktemp -d)
+trap 'rm -rf "$state"' EXIT
+export BUDGET_DB="$state/demo.sqlite"
+export BUDGET_OWNER_A_PASSWORD="${BUDGET_OWNER_A_PASSWORD:-$(openssl rand -hex 16)}"
+export BUDGET_OWNER_B_PASSWORD="${BUDGET_OWNER_B_PASSWORD:-$(openssl rand -hex 16)}"
+if [[ -t 1 ]]; then
+    printf 'Open http://127.0.0.1:8080/budget-app/index.html and sign in as owner-a with password %s\n' "$BUDGET_OWNER_A_PASSWORD"
+fi
+java --enable-native-access=ALL-UNNAMED -jar build/finance-lab.jar --spring.profiles.active=demo --server.address=127.0.0.1
