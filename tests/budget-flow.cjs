@@ -16,10 +16,10 @@ test('a saved Budget edit survives a reload and stays scoped to its owner', asyn
         await page.goto(route);
         return page;
     }
-    async function assertIncome(page, amount) {
+    async function assertIncome(page, amount, language = 'en') {
         const output = page.getByTestId('actual-income');
         await output.waitFor();
-        assert.equal(await output.innerText(), new Intl.NumberFormat('en', {style:'currency', currency:'RUB'}).format(amount));
+        assert.equal(await output.innerText(), new Intl.NumberFormat(language, {style:'currency', currency:'RUB'}).format(amount));
     }
     const first = await signIn('owner-a', process.env.BUDGET_OWNER_A_PASSWORD);
     await assertIncome(first, 50000);
@@ -35,4 +35,12 @@ test('a saved Budget edit survives a reload and stays scoped to its owner', asyn
     await assertIncome(first, 50123);
     const other = await signIn('owner-b', process.env.BUDGET_OWNER_B_PASSWORD);
     await assertIncome(other, 50000);
+    await other.setViewportSize({width: 390, height: 844});
+    await other.getByRole('button', {name: 'Русский'}).click();
+    await other.getByRole('heading', {name: 'Фактический доход'}).waitFor();
+    await assertIncome(other, 50000, 'ru');
+    await other.reload();
+    await other.getByRole('button', {name: 'Редактировать месяц'}).click();
+    await other.locator('#income').waitFor();
+    assert.equal(await other.locator('html').getAttribute('lang'), 'ru');
 });
