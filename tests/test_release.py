@@ -11,11 +11,12 @@ import release
 
 class ReleaseEvidenceTests(unittest.TestCase):
     def setUp(self):
+        stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         self.rows = []
         for phase in ("live", "deploy", "recovery"):
             deploy = phase == "deploy"
             self.rows.append({"context": "finance-lab/" + phase, "description": "candidate",
-                              "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(), "state": "success",
+                              "created_at": stamp, "state": "success",
                               "creator": {"type": "Bot", "id": release.ACTIONS_ID if deploy else release.ATTESTOR_ID,
                                           "login": "github-actions[bot]" if deploy else release.ATTESTOR}})
 

@@ -157,8 +157,10 @@ def publish(sha, tag, run, aid, digest, stamp):
         missing = [str(p) for p in files if p.name not in uploaded]
         if missing:
             gh("release", "upload", tag, "--repo", REPO, *missing)
-        release_id = gh("release", "view", tag, "--repo", REPO, "--json", "databaseId", "--jq", ".databaseId").decode().strip()
-        meta = api("releases/" + str(int(release_id)))
+        drafts = [r for page in json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"))
+                  for r in page if r["tag_name"] == tag]
+        require(len(drafts) == 1, "Expected a single candidate release")
+        meta = api("releases/" + str(drafts[0]["id"]))
         require(meta["draft"] and {a["name"]:a["digest"] for a in meta["assets"]} == expected,
                 "Draft assets differ from the tested artifact")
         verify_live(tag)

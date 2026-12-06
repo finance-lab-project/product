@@ -3,6 +3,9 @@ on: status
 permissions: {}
 jobs:
   authorize:
+    concurrency:
+      group: product-deploy-${{ github.event.sha }}
+      cancel-in-progress: false
     if: github.event.context == 'finance-lab/recovery' && github.event.state == 'success' && github.event.sender.login == 'finance-lab-product-evidence[bot]'
     runs-on: ubuntu-24.04
     permissions:
