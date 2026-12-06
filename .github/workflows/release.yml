@@ -11,7 +11,9 @@ jobs:
       statuses: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with: {ref: main, persist-credentials: false}
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - run: python3 scripts/release.py authorize
         env: {GH_TOKEN: "${{ github.token }}"}
   publish:
@@ -26,6 +28,8 @@ jobs:
       statuses: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with: {ref: main, persist-credentials: false}
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - run: python3 scripts/release.py publish
         env: {GH_TOKEN: "${{ github.token }}"}

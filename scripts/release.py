@@ -1,5 +1,6 @@
 """Authorize deployment and publish the exact product artifact attested by private release operations."""
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -82,6 +83,42 @@ def tag_target(tag):
             return obj["sha"]
     return None
 
+class LiveStatus(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = set()
+        self.values = []
+        self.times = []
+        self.field = None
+        self.text = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.links.add(dict(attrs).get("href"))
+        if tag in {"dd", "time"}:
+            self.field, self.text = tag, ""
+
+    def handle_data(self, data):
+        if self.field:
+            self.text += data
+
+    def handle_endtag(self, tag):
+        if tag == self.field:
+            (self.times if tag == "time" else self.values).append(self.text.strip())
+            self.field = None
+
+
+def verify_live(tag):
+    page = subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--max-time", "20",
+                                    "--max-filesize", "2000000", "https://finance-lab-project.com/status/"])
+    status = LiveStatus()
+    status.feed(page.decode("utf-8"))
+    require(len(status.times) == 1 and "Available" in status.values and status.values[-1] == tag
+            and f"https://github.com/{REPO}/releases/tag/{tag}" in status.links, "Live deployment differs")
+    observed = datetime.fromisoformat(status.times[0].replace("Z", "+00:00"))
+    require(timedelta() <= datetime.now(timezone.utc) - observed < timedelta(minutes=3), "Live observation is stale")
+
+
 def publish(sha, tag, run, aid, digest, stamp):
     existing = [r for page in json.loads(gh("api","--paginate","--slurp",f"repos/{REPO}/releases?per_page=100"))
                 for r in page if r["tag_name"] == tag]
@@ -124,6 +161,7 @@ def publish(sha, tag, run, aid, digest, stamp):
         meta = api("releases/" + str(int(release_id)))
         require(meta["draft"] and {a["name"]:a["digest"] for a in meta["assets"]} == expected,
                 "Draft assets differ from the tested artifact")
+        verify_live(tag)
         evidence(sha,stamp,"publish")
         require(tag_target(tag) in (None,sha), "Tag moved before publication")
         gh("release","edit",tag,"--repo",REPO,"--draft=false","--target",sha)
