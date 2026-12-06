@@ -11,6 +11,10 @@ jobs:
   budget:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.package.outputs.artifact-id }}
+      archive_digest: ${{ steps.package.outputs.artifact-digest }}
+      member_digest: ${{ steps.manifest.outputs.member_digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,9 +36,13 @@ jobs:
           mkdir -p "$BUDGET_EVIDENCE_DIR"
           scripts/verify-budget
       - name: Record the tested component revisions
+        id: manifest
         run: |
           git submodule foreach --quiet 'test "$(git rev-parse HEAD)" = "$sha1"'
           git submodule status --recursive > build/components.txt
+          cd build
+          member_digest=$(sha256sum SHA256SUMS components.txt finance-lab.jar | sha256sum | cut -d' ' -f1)
+          echo "member_digest=$member_digest" >> "$GITHUB_OUTPUT"
       - name: Preserve synthetic category screenshots
         uses: actions/upload-artifact@v4
         with:
@@ -51,18 +59,49 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Download the exact uploaded product
-        uses: actions/download-artifact@v4
+  verify-package:
+    needs: budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
         with:
-          artifact-ids: ${{ steps.package.outputs.artifact-id }}
-          path: ${{ runner.temp }}/verified-product
-          merge-multiple: true
-      - name: Verify and record the archived JAR and revisions
+          persist-credentials: false
+      - name: Download the finalized product archive by immutable ID
         env:
-          VERIFIED: ${{ runner.temp }}/verified-product
-          ARCHIVE_DIGEST: ${{ steps.package.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.budget.outputs.artifact_id }}
+          ARCHIVE_DIGEST: ${{ needs.budget.outputs.archive_digest }}
         run: |
-          diff -qr build "$VERIFIED"
-          (cd "$VERIFIED" && sha256sum --check SHA256SUMS)
-          cat "$VERIFIED/SHA256SUMS" "$VERIFIED/components.txt"
+          set -euo pipefail
+          archive="$RUNNER_TEMP/product.zip"
+          for delay in 0 2 4 8 16 30; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$archive"; then
+              break
+            fi
+          done
+          printf '%s  %s\n' "$ARCHIVE_DIGEST" "$archive" | sha256sum --check
+          echo "Product artifact ID: $ARTIFACT_ID"
           echo "Product archive SHA-256: $ARCHIVE_DIGEST"
+      - name: Verify the archived JAR, checksum and component manifest
+        env:
+          MEMBER_DIGEST: ${{ needs.budget.outputs.member_digest }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/verified-product"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.release import extract
+          work = Path(os.environ["RUNNER_TEMP"])
+          extract(work / "product.zip", work / "verified-product")
+          PY
+          cd "$RUNNER_TEMP/verified-product"
+          actual=$(sha256sum SHA256SUMS components.txt finance-lab.jar | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$MEMBER_DIGEST"
+          sha256sum --check SHA256SUMS
+          cat SHA256SUMS components.txt
