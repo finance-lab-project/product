@@ -1,0 +1,31 @@
+name: Product release
+on: status
+permissions: {}
+jobs:
+  authorize:
+    if: github.event.context == 'finance-lab/recovery' && github.event.state == 'success' && github.event.sender.login == 'finance-lab-product-evidence[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with: {ref: main, persist-credentials: false}
+      - run: python3 scripts/release.py authorize
+        env: {GH_TOKEN: "${{ github.token }}"}
+  publish:
+    concurrency:
+      group: product-release-publication
+      cancel-in-progress: false
+    if: github.event.context == 'finance-lab/live' && github.event.state == 'success' && github.event.sender.login == 'finance-lab-product-evidence[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with: {ref: main, persist-credentials: false}
+      - run: python3 scripts/release.py publish
+        env: {GH_TOKEN: "${{ github.token }}"}
