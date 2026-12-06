@@ -52,3 +52,60 @@ class LiveStatusTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         release.verify_live("v0.5.1")
+
+
+class PublicationTests(unittest.TestCase):
+    def test_publish_uses_the_exact_artifact_and_rechecks_live_before_releasing_the_draft(self):
+        import hashlib
+        import io
+        import zipfile
+
+        jar = b"synthetic tested application"
+        digest = hashlib.sha256(jar).hexdigest()
+        tag = "v0.5.1"
+        sha = "a" * 40
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive,"w") as zipped:
+            zipped.writestr("finance-lab.jar",jar)
+            zipped.writestr("SHA256SUMS", digest+"  finance-lab.jar\n")
+            zipped.writestr("components.txt","synthetic revisions\n")
+
+        for healthy in (True, False):
+            candidate = {"id":17,"draft":True,"tag_name":tag,"target_commitish":sha,"assets":[],"prerelease":False}
+            events = []
+            def gh(*args):
+                if args[:2] == ("api","--paginate"):
+                    return json.dumps([[candidate]] if "create" in events else [[]]).encode()
+                operation=args[1]
+                events.append(operation)
+                if operation == "upload":
+                    for name in args[args.index(release.REPO)+1:]:
+                        path=Path(name)
+                        candidate["assets"].append({"name":path.name,"digest":"sha256:"+hashlib.sha256(path.read_bytes()).hexdigest()})
+                elif operation == "edit":
+                    candidate["draft"]=False
+                return b""
+            def download(args, *, stdout, check):
+                self.assertEqual(args[-1],f"repos/{release.REPO}/actions/artifacts/39/zip")
+                stdout.write(archive.getvalue())
+            def live(version):
+                self.assertEqual(version,tag)
+                events.append("live")
+                if not healthy:
+                    raise ValueError("stale live site")
+            def api(path):
+                self.assertEqual(path,"releases/17")
+                return candidate
+            with self.subTest(healthy=healthy), patch.object(release, "gh", side_effect=gh), \
+                 patch.object(release, "api", side_effect=api), patch.object(release.subprocess,"run",side_effect=download), \
+                 patch.object(release,"tag_target",side_effect=lambda v:None if candidate["draft"] else sha), \
+                 patch.object(release,"evidence",side_effect=lambda *args:events.append("attestations")), \
+                 patch.object(release,"verify_live",side_effect=live):
+                if healthy:
+                    release.publish(sha,tag,"15","39",digest,"stamp")
+                    self.assertEqual(events,["create","upload","live","attestations","edit"])
+                else:
+                    with self.assertRaisesRegex(ValueError,"stale live site"):
+                        release.publish(sha,tag,"15","39",digest,"stamp")
+                    self.assertTrue(candidate["draft"])
+                    self.assertNotIn("edit",events)

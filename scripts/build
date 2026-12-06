@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+# Build from the pinned git objects so local test databases, untracked files and older frontend bundles cannot enter the artifact.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for component in backend frontend; do
+    pin=$(git rev-parse "HEAD:$component")
+    mkdir "$work/$component"
+    git -C "$component" archive "$pin" | tar -x -C "$work/$component"
+done
+(cd "$work/frontend" && npm ci --no-audit --no-fund && npm test && npm run build)
+mkdir -p "$work/backend/src/main/resources/static/budget-app"
+cp -R "$work/frontend/dist/." "$work/backend/src/main/resources/static/budget-app/"
+(cd "$work/backend" && mvn -B -ntp package)
+jars=("$work"/backend/target/*.jar)
+[[ ${#jars[@]} == 1 && -f "${jars[0]}" ]]
+cp "${jars[0]}" build/finance-lab.jar.tmp
+mv build/finance-lab.jar.tmp build/finance-lab.jar
+(cd build && shasum -a 256 finance-lab.jar > SHA256SUMS)

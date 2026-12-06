@@ -1,0 +1,12 @@
+[submodule "backend"]
+	path = backend
+	url = https://github.com/finance-lab-project/backend.git
+[submodule "frontend"]
+	path = frontend
+	url = https://github.com/finance-lab-project/frontend.git
+[submodule "docs"]
+	path = docs
+	url = https://github.com/finance-lab-project/docs.git
+[submodule "observability"]
+	path = observability
+	url = https://github.com/finance-lab-project/observability.git
