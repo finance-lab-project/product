@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       actions: read
+      issues: read
       contents: read
       statuses: write
     steps:
@@ -27,6 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       actions: read
+      issues: read
       contents: write
       statuses: read
     steps:

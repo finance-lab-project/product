@@ -1,5 +1,6 @@
 import json
 import sys
+import subprocess
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import release
+import scope
 
 
 class ReleaseEvidenceTests(unittest.TestCase):
@@ -37,21 +39,48 @@ class ReleaseEvidenceTests(unittest.TestCase):
             self.check()
 
 
-class CalendarTests(unittest.TestCase):
-    def test_only_saturday_from_three_am_moscow_to_midnight(self):
-        opening = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
-        for seconds, allowed in [(-5 * 86400, False), (-86400, False), (-1, False),
-                                 (0, True), (21 * 3600 - 1, True), (21 * 3600, False)]:
-            with self.subTest(seconds=seconds):
-                if allowed:
-                    release.require_release_window(opening + timedelta(seconds=seconds))
-                else:
-                    with self.assertRaisesRegex(ValueError, "Saturday"):
-                        release.require_release_window(opening + timedelta(seconds=seconds))
+class PackagingTests(unittest.TestCase):
+    def test_hosted_package_verifier_imports_from_repository_root(self):
+        subprocess.run([sys.executable, "-c", "from scripts.release import extract"],
+                       cwd=Path(__file__).resolve().parents[1], check=True)
 
-    def test_closed_window_does_not_start_a_draft(self):
-        with patch.object(release, "require_release_window", side_effect=ValueError("closed")), \
-             patch.object(release, "gh") as gh, self.assertRaisesRegex(ValueError, "closed"):
+
+class ScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.ms = dict(number=9, state="open", title="v0.6.0 — Budget baseline", open_issues=0, closed_issues=1)
+        self.item = dict(number=81, state="closed", state_reason="completed", milestone=dict(number=9))
+        plan = patch.object(scope.Path, "read_text", return_value=json.dumps(
+            dict(tag="v0.6.0", milestone=9, issues=[81])))
+        plan.start()
+        self.addCleanup(plan.stop)
+
+    def check(self, items=None, sha="a"*40):
+        with patch.object(scope, "read", side_effect=[self.ms, self.ms, {"object":{"sha":sha}}]), patch.object(
+                scope.subprocess, "check_output", return_value=json.dumps([[self.item] if items is None else items])):
+            return scope.gate("v0.6.0","a"*40)
+
+    def test_exact_completed_scope_and_main(self):
+        self.assertEqual(self.check()["issues"], [81])
+        with self.assertRaises(ValueError):
+            self.check(sha="b"*40)
+
+    def test_no_empty_or_drifted_or_cancelled_scope(self):
+        for change in [{"open_issues":1}, {"state":"closed"}, {"title":"v0.6.1"}]:
+            with self.subTest(change=change), patch.dict(self.ms,change), self.assertRaises(ValueError):
+                self.check()
+        for change in [{"number":82}, {"state":"open"}, {"state_reason":"not_planned"},
+                       {"pull_request":{}}, {"milestone":{"number":10}}]:
+            with self.subTest(change=change), patch.dict(self.item,change), self.assertRaises(ValueError):
+                self.check()
+        for items in [[], [self.item, self.item]]:
+            with self.assertRaises(ValueError):
+                self.check(items)
+        with self.assertRaises(ValueError):
+            scope.review("../v0.6.0")
+
+    def test_unready_milestone_does_not_start_a_draft(self):
+        with patch.object(scope, "gate", side_effect=ValueError("hold")), patch.object(
+                release, "gh") as gh, self.assertRaisesRegex(ValueError, "hold"):
             release.publish("a" * 40, "v0.6.0", "15", "39", "c" * 64, "stamp")
         gh.assert_not_called()
 
@@ -116,15 +145,16 @@ class PublicationTests(unittest.TestCase):
             def api(path):
                 self.assertEqual(path,"releases/17")
                 return candidate
-            gates = [None, ValueError("Saturday window closed") if scenario == "rollover" else None]
-            with self.subTest(scenario=scenario), patch.object(release, "require_release_window", side_effect=gates), \
+            plan = {"milestone":9,"issues":[81]}
+            gates = [plan, ValueError("scope changed") if scenario == "rollover" else plan]
+            with self.subTest(scenario=scenario), patch.object(scope, "gate", side_effect=gates), \
                  patch.object(release, "gh", side_effect=gh), \
                  patch.object(release, "api", side_effect=api), patch.object(release.subprocess,"run",side_effect=download), \
                  patch.object(release,"tag_target",side_effect=lambda v:None if candidate["draft"] else sha), \
                  patch.object(release,"evidence",side_effect=lambda *args:events.append("attestations")), \
                  patch.object(release,"verify_live",side_effect=live):
                 if scenario == "rollover":
-                    with self.assertRaisesRegex(ValueError, "Saturday window closed"):
+                    with self.assertRaisesRegex(ValueError, "scope changed"):
                         release.publish(sha,tag,"15","39",digest,"stamp")
                     self.assertTrue(candidate["draft"])
                     self.assertNotIn("edit", events)

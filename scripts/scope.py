@@ -1,0 +1,53 @@
+"""Compare the reviewed scope with live GitHub issues. This command never deploys."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+REPO = "finance-lab-project/product"
+ROOT = Path(__file__).resolve().parents[1] / "releases"
+
+
+def read(path):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"]))
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def review(tag):
+    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid version")
+    plan = json.loads((ROOT / (tag + ".json")).read_text())
+    number, issues = plan["milestone"], plan["issues"]
+    require(plan["tag"] == tag and type(number) is int and number > 0, "Invalid milestone binding")
+    require(isinstance(issues, list) and issues and all(type(n) is int and n > 0 for n in issues)
+            and len(set(issues)) == len(issues), "Invalid or empty scope")
+    ms = read(f"milestones/{number}")
+    require(ms["number"] == number and ms["state"] == "open" and ms["title"].split(" — ")[0] == tag,
+            "Expected the open milestone for this version")
+    require(ms["open_issues"] == 0, "Milestone still has open work")
+    pages = json.loads(subprocess.check_output([
+        "gh", "api", "--paginate", "--slurp",
+        f"repos/{REPO}/issues?milestone={number}&state=all&per_page=100"]))
+    records = [row for page in pages for row in page]
+    require(len(records) == ms["closed_issues"] == len(issues)
+            and {row["number"] for row in records} == set(issues), "Milestone scope changed")
+    for row in records:
+        require("pull_request" not in row and row["milestone"]["number"] == number
+                and row["state"] == "closed" and row["state_reason"] == "completed",
+                "Scope must contain completed issues only")
+    require(read(f"milestones/{number}") == ms, "Milestone changed while reading")
+    return plan
+
+
+def gate(tag, sha):
+    plan = review(tag)
+    require(read("git/ref/heads/main")["object"]["sha"] == sha, "Candidate is no longer product main")
+    return plan
+
+
+if __name__ == "__main__":
+    print(json.dumps(review(sys.argv[1]), indent=2))

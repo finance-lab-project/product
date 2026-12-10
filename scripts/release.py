@@ -11,7 +11,11 @@ import sys
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+
+if __package__:
+    from . import scope
+else:
+    import scope
 
 REPO = "finance-lab-project/product"
 ATTESTOR = "finance-lab-product-evidence[bot]"
@@ -33,11 +37,6 @@ def fresh(row):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-def require_release_window(now=None):
-    local = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Europe/Moscow"))
-    require(local.weekday() == 5 and local.hour >= 3, "Outside the Saturday Moscow release window")
-
 
 def evidence(sha, stamp, phase):
     pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/commits/{sha}/statuses?per_page=100"))
@@ -126,7 +125,7 @@ def verify_live(tag):
 
 
 def publish(sha, tag, run, aid, digest, stamp):
-    require_release_window()
+    plan = scope.gate(tag, sha)
     existing = [r for page in json.loads(gh("api","--paginate","--slurp",f"repos/{REPO}/releases?per_page=100"))
                 for r in page if r["tag_name"] == tag]
     require(len(existing) <= 1 and tag_target(tag) in (None, sha), "Existing release tag differs")
@@ -159,8 +158,11 @@ def publish(sha, tag, run, aid, digest, stamp):
                         and len(release["assets"]) == len(expected), "Published release bytes differ")
                 return
         else:
+            notes = (f"Milestone https://github.com/{REPO}/milestone/{plan['milestone']}\n"
+                     + "\n".join(f"- https://github.com/{REPO}/issues/{n}" for n in plan["issues"])
+                     + f"\n\nVerified integration https://github.com/{REPO}/actions/runs/{run}")
             gh("release","create",tag,"--draft","--repo",REPO,"--target",sha,"--title",tag,
-               "--notes",f"Verified Budget integration: https://github.com/{REPO}/actions/runs/{run}")
+               "--notes",notes)
         missing = [str(p) for p in files if p.name not in uploaded]
         if missing:
             gh("release", "upload", tag, "--repo", REPO, *missing)
@@ -173,7 +175,7 @@ def publish(sha, tag, run, aid, digest, stamp):
         verify_live(tag)
         evidence(sha,stamp,"publish")
         require(tag_target(tag) in (None,sha), "Tag moved before publication")
-        require_release_window()
+        require(scope.gate(tag, sha) == plan, "Scope changed during publication")
         gh("release","edit",tag,"--repo",REPO,"--draft=false","--target",sha)
         require(tag_target(tag) == sha, "Published tag differs")
 
@@ -191,7 +193,7 @@ def main():
     evidence(sha,stamp,phase)
     if phase == "authorize":
         require(tag_target(tag) in (None, sha), "Existing product tag points elsewhere")
-        require_release_window()
+        scope.gate(tag, sha)
         api("statuses/"+sha,"-f","state=success","-f","context="+CONTEXT+"deploy","-f","description="+stamp)
     else:
         publish(sha,tag,run,aid,digest,stamp)
