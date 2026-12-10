@@ -1,0 +1,24 @@
+name: Product work
+description: Plan a user outcome or an engineering change across Finance Lab
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: Describe the change and who benefits.
+    validations:
+      required: true
+  - type: textarea
+    id: routing
+    attributes:
+      label: Implementation and dependencies
+      description: List component repositories, prerequisites, and the proposed milestone. Add component and type labels during triage.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance evidence
+      description: Give a reproducible example, expected result, checks and relevant rollback considerations. Use synthetic data.
+    validations:
+      required: true
