@@ -1,5 +1,6 @@
 import json
 import sys
+import subprocess
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,6 +37,12 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.rows.insert(0, dict(self.rows[0], state="failure"))
         with self.assertRaises(ValueError):
             self.check()
+
+
+class PackagingTests(unittest.TestCase):
+    def test_hosted_package_verifier_imports_from_repository_root(self):
+        subprocess.run([sys.executable, "-c", "from scripts.release import extract"],
+                       cwd=Path(__file__).resolve().parents[1], check=True)
 
 
 class ScopeTests(unittest.TestCase):

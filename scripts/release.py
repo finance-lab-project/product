@@ -11,7 +11,11 @@ import sys
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
-import scope
+
+if __package__:
+    from . import scope
+else:
+    import scope
 
 REPO = "finance-lab-project/product"
 ATTESTOR = "finance-lab-product-evidence[bot]"
