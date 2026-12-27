@@ -18,13 +18,19 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def issue_numbers(numbers):
+    return (isinstance(numbers, list) and all(type(n) is int and n > 0 for n in numbers)
+            and len(set(numbers)) == len(numbers))
+
+
 def review(tag):
     require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid version")
     plan = json.loads((ROOT / (tag + ".json")).read_text())
     number, issues = plan["milestone"], plan["issues"]
     require(plan["tag"] == tag and type(number) is int and number > 0, "Invalid milestone binding")
-    require(isinstance(issues, list) and issues and all(type(n) is int and n > 0 for n in issues)
-            and len(set(issues)) == len(issues), "Invalid or empty scope")
+    require(issues and issue_numbers(issues), "Invalid or empty scope")
+    deferred = plan.get("deferred", [])
+    require(issue_numbers(deferred) and set(issues).isdisjoint(deferred), "Invalid deferred issues")
     ms = read(f"milestones/{number}")
     require(ms["number"] == number and ms["state"] == "open" and ms["title"].split(" — ")[0] == tag,
             "Expected the open milestone for this version")
