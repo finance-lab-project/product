@@ -1,0 +1,41 @@
+name: Close verified product milestone
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published product version including v
+        type: string
+        required: true
+      receipt:
+        description: Public live receipt number from the release notes
+        type: string
+        required: true
+      decision:
+        description: Owner decision after verifying the live release
+        type: choice
+        options: [hold, close]
+        default: hold
+        required: true
+permissions: {}
+jobs:
+  close:
+    if: >-
+      github.repository == 'finance-lab-project/product' && github.ref == 'refs/heads/main' &&
+      github.actor == 'anton415' && github.actor_id == '18419512' && github.run_attempt == '1' &&
+      inputs.decision == 'close'
+    concurrency:
+      group: product-release-publication
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
+      issues: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: python3 scripts/release.py close
+        env: {GH_TOKEN: "${{ github.token }}"}
