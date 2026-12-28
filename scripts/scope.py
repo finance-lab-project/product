@@ -23,7 +23,7 @@ def issue_numbers(numbers):
             and len(set(numbers)) == len(numbers))
 
 
-def review(tag):
+def load_plan(tag):
     require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "Invalid version")
     plan = json.loads((ROOT / (tag + ".json")).read_text())
     number, issues = plan["milestone"], plan["issues"]
@@ -31,6 +31,16 @@ def review(tag):
     require(issues and issue_numbers(issues), "Invalid or empty scope")
     deferred = plan.get("deferred", [])
     require(issue_numbers(deferred) and set(issues).isdisjoint(deferred), "Invalid deferred issues")
+    return plan
+
+
+def build_tag():
+    return (ROOT / "current").read_text().strip()
+
+
+def review(tag):
+    plan = load_plan(tag)
+    number, issues = plan["milestone"], plan["issues"]
     ms = read(f"milestones/{number}")
     require(ms["number"] == number and ms["state"] == "open" and ms["title"].split(" — ")[0] == tag,
             "Expected the open milestone for this version")
@@ -53,6 +63,7 @@ def review(tag):
 
 
 def gate(tag, sha):
+    require(tag == build_tag(), "Release tag differs from the selected product build")
     plan = review(tag)
     require(read("git/ref/heads/main")["object"]["sha"] == sha, "Candidate is no longer product main")
     return plan

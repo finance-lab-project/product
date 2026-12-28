@@ -97,8 +97,9 @@ jobs:
           import os
           from pathlib import Path
           from scripts.release import extract
+          from scripts.scope import build_tag
           work = Path(os.environ["RUNNER_TEMP"])
-          extract(work / "product.zip", work / "verified-product")
+          extract(work / "product.zip", work / "verified-product", build_tag())
           PY
           cd "$RUNNER_TEMP/verified-product"
           actual=$(sha256sum SHA256SUMS components.txt finance-lab.jar | sha256sum | cut -d' ' -f1)
