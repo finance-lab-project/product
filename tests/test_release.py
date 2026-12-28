@@ -59,8 +59,16 @@ class ScopeTests(unittest.TestCase):
         plan.start()
         self.addCleanup(plan.stop)
 
-    def check(self, items=None, sha="a"*40):
-        with patch.object(scope, "read", side_effect=[self.ms, self.ms, {"object":{"sha":sha}}]), patch.object(
+    def check(self, items=None, sha="a"*40, open_items=()):
+        def read(path):
+            if path == "milestones/9":
+                return self.ms
+            if path == "issues?milestone=9&state=open&per_page=1":
+                return list(open_items)
+            self.assertEqual(path, "git/ref/heads/main")
+            return {"object": {"sha": sha}}
+
+        with patch.object(scope, "read", side_effect=read), patch.object(
                 scope.subprocess, "check_output", return_value=json.dumps([[self.item] if items is None else items])):
             return scope.gate("v0.6.0","a"*40)
 
@@ -68,6 +76,19 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(self.check()["issues"], [81])
         with self.assertRaises(ValueError):
             self.check(sha="b"*40)
+
+    def test_stale_milestone_counts_require_no_open_work_and_exact_completed_membership(self):
+        self.ms.update(open_issues=1, closed_issues=0)
+        self.assertEqual(self.check()["issues"], [81])
+        with self.assertRaisesRegex(ValueError, "open work"):
+            self.check(open_items=[dict(self.item, state="open")])
+        for change in (dict(state="open"), dict(state_reason="not_planned"), dict(pull_request={}),
+                       dict(number=224)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.check([dict(self.item, **change)])
+        self.ms["closed_issues"] = 1
+        with self.assertRaisesRegex(ValueError, "scope changed"):
+            self.check()
 
     def test_deferrals_are_distinct_public_issue_numbers_outside_the_milestone(self):
         for deferred in ([81], [91, 91], [True], [0], ["https://private.invalid"], "91"):
@@ -225,6 +246,8 @@ class PublicationTests(unittest.TestCase):
                     self.live = "v0.5.0"
                 self.ms[key] = value
             return self.ms
+        if path == "issues?milestone=9&state=open&per_page=1":
+            return [{"number": 82}] if self.ms["open_issues"] else []
         if path.startswith("issues?milestone=9&"):
             return [[dict(number=81, state="closed", state_reason="completed", milestone=dict(number=9))]]
         if path == "git/ref/heads/main":
