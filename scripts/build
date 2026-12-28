@@ -10,6 +10,20 @@ for component in backend frontend; do
     mkdir "$work/$component"
     git -C "$component" archive "$pin" | tar -x -C "$work/$component"
 done
+# Set the product version only in the temporary Maven project, before tests and packaging.
+python3 - "$work/backend/pom.xml" "$(git show HEAD:releases/current)" <<'PY'
+import sys
+from xml.etree import ElementTree as ET
+from scripts.scope import load_plan
+
+pom, tag = sys.argv[1:]
+version = load_plan(tag)["tag"].removeprefix("v")
+namespace = "http://maven.apache.org/POM/4.0.0"
+ET.register_namespace("", namespace)
+project = ET.parse(pom)
+project.find("pom:version", {"pom": namespace}).text = version
+project.write(pom, encoding="utf-8", xml_declaration=True)
+PY
 (cd "$work/frontend" && npm ci --no-audit --no-fund && npm test && npm run build)
 mkdir -p "$work/backend/src/main/resources/static/budget-app"
 cp -R "$work/frontend/dist/." "$work/backend/src/main/resources/static/budget-app/"

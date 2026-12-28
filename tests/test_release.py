@@ -46,7 +46,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
 class PackagingTests(unittest.TestCase):
     def test_hosted_package_verifier_imports_from_repository_root(self):
-        subprocess.run([sys.executable, "-c", "from scripts.release import extract"],
+        subprocess.run([sys.executable, "-c", "from scripts.release import extract; from scripts.scope import build_tag"],
                        cwd=Path(__file__).resolve().parents[1], check=True)
 
 
@@ -58,6 +58,9 @@ class ScopeTests(unittest.TestCase):
             dict(tag="v0.6.0", milestone=9, issues=[81])))
         plan.start()
         self.addCleanup(plan.stop)
+        selected = patch.object(scope, "build_tag", return_value="v0.6.0")
+        selected.start()
+        self.addCleanup(selected.stop)
 
     def check(self, items=None, sha="a"*40, open_items=()):
         def read(path):
@@ -141,7 +144,11 @@ class PublicationTests(unittest.TestCase):
         self.plan = dict(tag=self.tag, milestone=9, issues=[81], deferred=[91])
         self.ms = dict(number=9, state="open", title=self.tag, description="Original plan", open_issues=0, closed_issues=1)
         self.pins = {name: digit * 40 for name, digit in zip(("backend", "docs", "frontend", "observability"), "bcde")}
-        jar = b"synthetic tested application"
+        (self.root / "current").write_text(self.tag + "\n")
+        binary = io.BytesIO()
+        with zipfile.ZipFile(binary, "w") as jar_file:
+            jar_file.writestr("META-INF/MANIFEST.MF", "Implementation-Version: 0.5.1\r\n\r\n")
+        jar = binary.getvalue()
         self.digest = hashlib.sha256(jar).hexdigest()
         bundle = io.BytesIO()
         with zipfile.ZipFile(bundle, "w") as archive:
@@ -274,6 +281,17 @@ class PublicationTests(unittest.TestCase):
         if path in ("releases/17", "releases/tags/" + self.tag):
             return self.meta
         self.fail(path)
+
+    def test_another_selected_version_blocks_authorization_publication_and_closure(self):
+        (self.root / "current").write_text("v0.6.0\n")
+        for phase in ("authorize", "publish", "close"):
+            with self.subTest(phase=phase), self.assertRaisesRegex(ValueError, "selected product build"):
+                self.execute(phase)
+        self.assertEqual(self.events, [])
+
+    def test_archive_requires_the_selected_jar_version(self):
+        with self.assertRaisesRegex(ValueError, "JAR version"):
+            release.extract(io.BytesIO(self.bundle), self.root, "v0.6.1")
 
     def test_recovery_authorizes_only_deploy_and_unready_scope_blocks_it_and_publication(self):
         self.ms["open_issues"] = 1

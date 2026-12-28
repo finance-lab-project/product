@@ -75,7 +75,7 @@ def artifact(sha, run_id, artifact_id):
             "Artifact and tested run differ")
     return asset["digest"]
 
-def extract(archive, folder):
+def extract(archive, folder, tag):
     limits = {"finance-lab.jar": 256 * 1024 * 1024, "SHA256SUMS": 1024, "components.txt": 8192}
     with zipfile.ZipFile(archive) as bundle:
         require(sorted(bundle.namelist()) == sorted(limits), "Unexpected product archive members")
@@ -83,6 +83,10 @@ def extract(archive, folder):
             require(0 < info.file_size <= limits[info.filename], "Unexpected product member size")
             with bundle.open(info) as source, (folder / info.filename).open("xb") as target:
                 shutil.copyfileobj(source, target)
+    with zipfile.ZipFile(folder / "finance-lab.jar") as jar:
+        manifest = jar.read("META-INF/MANIFEST.MF").decode().splitlines()
+    versions = [line for line in manifest if line.startswith("Implementation-Version:")]
+    require(versions == ["Implementation-Version: " + tag.removeprefix("v")], "JAR version differs from release tag")
 
 
 def tag_target(tag):
@@ -266,7 +270,7 @@ def deliver(sha, stamp, rows, phase, inputs):
             subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{aid}/zip"], stdout=output, check=True)
         archive_hash = sha256(archive)
         require(archive_digest == "sha256:" + archive_hash, "Tested archive digest differs")
-        extract(archive, folder)
+        extract(archive, folder, tag)
         jar = folder / "finance-lab.jar"
         require(sha256(jar) == digest, "Tested binary digest differs")
         require((folder / "SHA256SUMS").read_text().split() == [digest, "finance-lab.jar"], "Invalid build checksum")
