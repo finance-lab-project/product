@@ -34,12 +34,15 @@ def review(tag):
     ms = read(f"milestones/{number}")
     require(ms["number"] == number and ms["state"] == "open" and ms["title"].split(" — ")[0] == tag,
             "Expected the open milestone for this version")
-    require(ms["open_issues"] == 0, "Milestone still has open work")
+    if ms["open_issues"]:
+        # GitHub can still count completed issues as open in the milestone summary.
+        require(read(f"issues?milestone={number}&state=open&per_page=1") == [],
+                "Milestone still has open work")
     pages = json.loads(subprocess.check_output([
         "gh", "api", "--paginate", "--slurp",
         f"repos/{REPO}/issues?milestone={number}&state=all&per_page=100"]))
     records = [row for page in pages for row in page]
-    require(len(records) == ms["closed_issues"] == len(issues)
+    require(len(records) == ms["open_issues"] + ms["closed_issues"] == len(issues)
             and {row["number"] for row in records} == set(issues), "Milestone scope changed")
     for row in records:
         require("pull_request" not in row and row["milestone"]["number"] == number
