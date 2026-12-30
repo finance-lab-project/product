@@ -23,6 +23,6 @@ for attempt in {1..90}; do
     sleep 1
 done
 curl -fsS http://127.0.0.1:8080/login -o /dev/null
-npm install --prefix "$work/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
-NODE_PATH="$work/browser/node_modules" node --test tests/budget-flow.cjs
+npm install --prefix "$work/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1 axe-core@4.14.1
+NODE_PATH="$work/browser/node_modules" node --test --test-concurrency=1 tests/budget-flow.cjs tests/navigation.cjs
 (cd build && shasum -a 256 -c SHA256SUMS)
