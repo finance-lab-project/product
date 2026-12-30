@@ -26,6 +26,7 @@ project.write(pom, encoding="utf-8", xml_declaration=True)
 PY
 (cd "$work/frontend" && npm ci --no-audit --no-fund && npm test && npm run build)
 mkdir -p "$work/backend/src/main/resources/static/budget-app"
+mv "$work/frontend/dist/navigation.html" "$work/backend/src/main/resources/templates/navigation-assets.html"
 cp -R "$work/frontend/dist/." "$work/backend/src/main/resources/static/budget-app/"
 (cd "$work/backend" && mvn -B -ntp package)
 jars=("$work"/backend/target/*.jar)
